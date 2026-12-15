@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { notifyOfReply } from '@/lib/notify';
+import { refuseWalker } from '@/lib/auth/walker';
 
 // Comments, both directions.
 //
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Not permitted' }, { status: 403 });
+  const walker = refuseWalker(user);
+  if (walker) return walker;
 
   const body = await request.json().catch(() => null);
   if (!body?.entry_id || !body?.project_id || !String(body.body ?? '').trim()) {

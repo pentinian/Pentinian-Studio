@@ -1,0 +1,14 @@
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+set role authenticated;
+insert into comments (project_id,entry_id,author_id,body) values ('20000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-0000000000e1','W');
+insert into project_notes (project_id,kind,from_client,author_id,body,status) values ('20000000-0000-0000-0000-000000000001','request',true,'00000000-0000-0000-0000-0000000000e1','W','open');
+with u as (update project_notes set title=title returning 1) select 'notes upd', count(*) from u;
+with u as (delete from project_notes returning 1) select 'notes del', count(*) from u;
+with u as (update work_log_released set title=title returning 1) select 'released upd', count(*) from u;
+with u as (update projects set name=name returning 1) select 'projects upd', count(*) from u;
+with u as (update questions set status=status returning 1) select 'questions upd', count(*) from u;
+with u as (delete from comments returning 1) select 'comments del', count(*) from u;
+insert into storage.objects (bucket_id,name) values ('shots','20000000-0000-0000-0000-000000000001/files/w.txt');
+with u as (delete from storage.objects returning 1) select 'objects del', count(*) from u;
+with u as (update storage.objects set name=name returning 1) select 'objects upd', count(*) from u;
+insert into project_walkers values ('00000000-0000-0000-0000-0000000000e1','20000000-0000-0000-0000-000000000002');

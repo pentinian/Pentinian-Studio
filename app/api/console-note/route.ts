@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { notifyOfNote } from '@/lib/notify';
 import { record } from '@/lib/events';
+import { refuseWalker } from '@/lib/auth/walker';
 import { NextResponse } from 'next/server';
 
 // A client writing into their own console.
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  const walker = refuseWalker(user);
+  if (walker) return walker;
 
   const b = await request.json().catch(() => ({}));
   if (!b?.project_id || !KINDS.includes(b.kind)) {

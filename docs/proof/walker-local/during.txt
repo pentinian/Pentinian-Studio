@@ -1,0 +1,89 @@
+policy | public.clients.clients_read | SELECT | public | 6b3f459380a08305d485be3e3840fb47
+policy | public.clients.clients_write | ALL | public | 1a089bea119e0c7e62a632a9b49a2881
+policy | public.comments.comments_client_write | INSERT | public | 158dc7225363c9a1ad4748d13b169efe
+policy | public.comments.comments_read | SELECT | public | b2c185aec6b437d1c700796f8960159a
+policy | public.comments.comments_staff_all | ALL | public | 1a089bea119e0c7e62a632a9b49a2881
+policy | public.comments.comments_walker_read | SELECT | authenticated | 45cbc2623dd0848d092c4ff75d5f6fff
+policy | public.project_notes.notes_client_delete | DELETE | authenticated | 37f9cbc5d1cf8d1c5ae438ab779f6b51
+policy | public.project_notes.notes_client_edit | UPDATE | authenticated | 4a2944070378c4ad8e07feaea1949b13
+policy | public.project_notes.notes_client_write | INSERT | authenticated | 8fd8c81baacffb08a77ab16fc78b985f
+policy | public.project_notes.notes_read | SELECT | authenticated | 539de2cdc3213557e397d51e009e5647
+policy | public.project_notes.notes_staff_all | ALL | public | 1a089bea119e0c7e62a632a9b49a2881
+policy | public.project_notes.project_notes_walker_read | SELECT | authenticated | 32a451388916bd7f64415723ce419751
+policy | public.project_walkers.project_walkers_staff_read | SELECT | authenticated | 00ac8f5c1791bf722fac41b6513b9296
+policy | public.projects.projects_read | SELECT | public | f9e9217b540461af75b07421d1f3538f
+policy | public.projects.projects_walker_read | SELECT | authenticated | 85e7f613128a99e487b3a6575e5c1792
+policy | public.projects.projects_write | ALL | public | 1a089bea119e0c7e62a632a9b49a2881
+policy | public.questions.questions_answer | UPDATE | public | cad3c1f1a8a951168c34beed9bbc06cb
+policy | public.questions.questions_read | SELECT | public | b2c185aec6b437d1c700796f8960159a
+policy | public.questions.questions_write | ALL | public | 1a089bea119e0c7e62a632a9b49a2881
+policy | public.sessions.sessions_read | SELECT | public | b94bd3ac1a3fa88ac4e608dc1dccac8b
+policy | public.sessions.sessions_write | ALL | public | 1a089bea119e0c7e62a632a9b49a2881
+policy | public.site_config.siteconfig_staff_only | ALL | public | 1a089bea119e0c7e62a632a9b49a2881
+policy | public.system_events.events_read | SELECT | authenticated | 00ac8f5c1791bf722fac41b6513b9296
+policy | public.work_log_raw.raw_staff_only | ALL | public | 1a089bea119e0c7e62a632a9b49a2881
+policy | public.work_log_released.released_read | SELECT | public | 2f4d223404f4f881a28ad8fd18d6baa2
+policy | public.work_log_released.released_write | ALL | public | 1a089bea119e0c7e62a632a9b49a2881
+policy | public.work_log_released.work_log_released_walker_read | SELECT | authenticated | 288e5de318d7377d6b617c475c4ae6bd
+policy | storage.objects.shots_client_delete | DELETE | authenticated | f4bbb6fd5db9fc144346a763a5a7b640
+policy | storage.objects.shots_client_write | INSERT | authenticated | 6d2fb9d3e5d5e436eaf8ae8ec966b8e6
+policy | storage.objects.shots_read | SELECT | public | e5c582b668552590ed75560475e12706
+policy | storage.objects.shots_staff_write | ALL | public | 60d11ba17fe690eee9f26bef6fcefd42
+policy | storage.objects.shots_walker_read | SELECT | authenticated | ac9eab70b06041599788a6cb9fe9b271
+function | public.armor(bytea) | 5e290969ab3a4d29348749187fe0661c
+function | public.armor(bytea, text[], text[]) | b54bac3a464b68b7a818b6d9a17f55af
+function | public.crypt(text, text) | b6407b937c2e4ccade7a6b3bdb056811
+function | public.dearmor(text) | 706de210e581f661e6aa5013a938f4b9
+function | public.decrypt(bytea, bytea, text) | d1a327587868d217aa900cb92825498e
+function | public.decrypt_iv(bytea, bytea, bytea, text) | 5b8f581df0b7641a04b805d01791f04d
+function | public.digest(bytea, text) | ef4ba8e951728b9131f5710e0ac42a45
+function | public.digest(text, text) | 531ceccab4e96ed825f73f204472721a
+function | public.encrypt(bytea, bytea, text) | 41eeb06773c054422ad543dad6dce586
+function | public.encrypt_iv(bytea, bytea, bytea, text) | 6221f35b6fc897f7e7739d79ed3483d3
+function | public.gen_random_bytes(integer) | 1e5b03e47ae1f362835285dca4ed6fc0
+function | public.gen_random_uuid() | 6d31e49b28d8154bff1418b446ee19c4
+function | public.gen_salt(text) | 30c14ea5a2c79295af6b1a92fa6f7dc0
+function | public.gen_salt(text, integer) | ca5b0808ad93acf77eaf44be39f14dab
+function | public.hmac(bytea, bytea, text) | e489c5319e4ffa4349d67c7888d6c057
+function | public.hmac(text, text, text) | 832518748ca5ec66420c0dfe2133955e
+function | public.is_admin() | b00301dbbe9de9f822814d798a3d13ff
+function | public.my_project_ids() | bcbd6d371944a9879b28ce30573c3b08
+function | public.note_in_my_projects(nid uuid) | b8f804d3cdf1a44d9958eec06eb468cd
+function | public.pgp_armor_headers(text, OUT key text, OUT value text) | 5d7b311724512fa65d47707338ec4961
+function | public.pgp_key_id(bytea) | 06abcbb890661288c1dea0e463f9f84b
+function | public.pgp_pub_decrypt(bytea, bytea) | 713a9a7d79954a3e171d6ffcd4b65a67
+function | public.pgp_pub_decrypt(bytea, bytea, text) | d798591bcdf31ca8eaacb781b8dfbfda
+function | public.pgp_pub_decrypt(bytea, bytea, text, text) | 4ea7217cf0a5846aad60c0709aa84e4b
+function | public.pgp_pub_decrypt_bytea(bytea, bytea) | 6e2bf83bd588003a3fe0473500600afb
+function | public.pgp_pub_decrypt_bytea(bytea, bytea, text) | 341cd00013e385716384a550906d5b9f
+function | public.pgp_pub_decrypt_bytea(bytea, bytea, text, text) | a216be270278ad11c3debacb41c3caf6
+function | public.pgp_pub_encrypt(text, bytea) | 2bfc21f96925c701629a37295d1f52c3
+function | public.pgp_pub_encrypt(text, bytea, text) | 214a07a0a3a83b5367b57a1dc4a583c9
+function | public.pgp_pub_encrypt_bytea(bytea, bytea) | 9383ce95a5fd5abeac4b2369e28970c3
+function | public.pgp_pub_encrypt_bytea(bytea, bytea, text) | 8db1ba909f19cfc27073f8663c040051
+function | public.pgp_sym_decrypt(bytea, text) | 91ba61c5a0da850abe34069db6f79981
+function | public.pgp_sym_decrypt(bytea, text, text) | 17dd2b3b883c3e14a5d22577b4b48c8b
+function | public.pgp_sym_decrypt_bytea(bytea, text) | a5739d15e53487b4dc3b6f6e54dbcc8c
+function | public.pgp_sym_decrypt_bytea(bytea, text, text) | 4bd85ce9fdc0b0a014269f230e1362ec
+function | public.pgp_sym_encrypt(text, text) | 8c4f205469f0dd79e8ad5e3856b6a481
+function | public.pgp_sym_encrypt(text, text, text) | 1b2f6d6dc1df5f183dfd50dcc7d3fe96
+function | public.pgp_sym_encrypt_bytea(bytea, text) | ea5cdad7490de10cd97fef8865d321c8
+function | public.pgp_sym_encrypt_bytea(bytea, text, text) | c955f8eb2eb28204e47848a7d364004a
+function | public.trim_system_events() | 35bbbf4b366fa654d0ac05853eda1aa7
+function | public.walker_project_ids() | 3cfc8c5f7aab99018a8a6d631b0a7684
+table | public.access_requests | abe9578c178edb1937bf86f077e9cad9
+table | public.brain_entries | abe9578c178edb1937bf86f077e9cad9
+table | public.clients | b735ac189e89f973de20eaf8e8e3eb68
+table | public.comments | b735ac189e89f973de20eaf8e8e3eb68
+table | public.mail_ledger | abe9578c178edb1937bf86f077e9cad9
+table | public.project_notes | b735ac189e89f973de20eaf8e8e3eb68
+table | public.project_walkers | 4f02138587952b91337a816f4776e86a
+table | public.projects | b735ac189e89f973de20eaf8e8e3eb68
+table | public.questions | b735ac189e89f973de20eaf8e8e3eb68
+table | public.sessions | b735ac189e89f973de20eaf8e8e3eb68
+table | public.site_config | b735ac189e89f973de20eaf8e8e3eb68
+table | public.system_events | 555f84fb84c2b6ef280d191b770e9f2f
+table | public.work_log_raw | abe9578c178edb1937bf86f077e9cad9
+table | public.work_log_released | b735ac189e89f973de20eaf8e8e3eb68
+view | public.window_brain | c67cf4bd905b0b691257b4ff8711adfc
+view | public.work_days | 6ce3792277ccaecbe2413539ba1182c7
