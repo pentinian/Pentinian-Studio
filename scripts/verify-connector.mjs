@@ -126,9 +126,13 @@ try {
   const { data: rel, error: rErr } = await svc.from('work_log_released').insert([
     { project_id: a.project, title: 'Connector shown work', eli5: 'Plain words about shown work.', why: 'Data integrity\nShown sentence.',
       visible: true, release_at: null, shots: [shown], ...block(2, 10, 90) },
-    { project_id: a.project, title: 'HELD BACK', eli5: 'HELDWORD should never be read', visible: false, release_at: null, shots: [held], ...block(3, 10, 60) },
-    { project_id: a.project, title: 'NOT DUE YET', eli5: 'DUEWORD should never be read', visible: true, release_at: soon, ...block(1, 10, 60) },
-    { project_id: b.project, title: 'SOMEONE ELSE WORK', eli5: 'OTHERWORD not theirs', visible: true, release_at: null, shots: [foreign], ...block(2, 12, 120) },
+    // Each forbidden row carries a marker in capitals (what the checks look for)
+    // beside lower case words found nowhere else (what the searches ask for). A
+    // search never asks for a marker, so the tool echoing the question cannot
+    // look like a leak, and a real leak brings the marker back with the row.
+    { project_id: a.project, title: 'HELD BACK', eli5: 'HELDWORD heron lantern', visible: false, release_at: null, shots: [held], ...block(3, 10, 60) },
+    { project_id: a.project, title: 'NOT DUE YET', eli5: 'DUEWORD walrus kettle', visible: true, release_at: soon, ...block(1, 10, 60) },
+    { project_id: b.project, title: 'SOMEONE ELSE WORK', eli5: 'OTHERWORD falcon ribbon', visible: true, release_at: null, shots: [foreign], ...block(2, 12, 120) },
   ]).select('id');
   if (rErr) throw rErr;
   made.released.push(...rel.map((r) => r.id));
@@ -138,9 +142,9 @@ try {
       from_client: false, released_at: new Date().toISOString(), shot: filesOk, url: 'https://example.test/done' },
     { project_id: a.project, kind: 'request', title: 'Points outside its folder', body: 'x', status: 'doing',
       from_client: false, released_at: new Date().toISOString(), shot: foreign },
-    { project_id: a.project, kind: 'request', title: 'STAGEDWORD staged studio row', body: 'not released', status: 'open',
+    { project_id: a.project, kind: 'request', title: 'STAGEDWORD staged studio row', body: 'quartz meadow', status: 'open',
       from_client: false, released_at: null },
-    { project_id: b.project, kind: 'request', title: 'OTHERWORD their request', body: 'not yours', status: 'open',
+    { project_id: b.project, kind: 'request', title: 'OTHERWORD their request', body: 'cobalt orchard', status: 'open',
       from_client: true, released_at: null, author_id: b.user },
   ]).select('id,title');
   if (nErr) throw nErr;
@@ -168,31 +172,67 @@ try {
   check(optRes.status === 204 && optRes.headers.get('allow') === 'POST, OPTIONS', 'OPTIONS is 204 with Allow: POST, OPTIONS');
 
   console.log('\n=== what it shows ===');
+  // Echoes, read from lib/connector/tools.ts and protocol.ts: search repeats the
+  // caller's words in both its answers; guide repeats a topic only when the
+  // project has topics (none in this build); request never repeats the id; an
+  // unknown tool name is repeated, and no check here calls one. So no call below
+  // carries a marker in its arguments: searches ask for the lower case words
+  // seeded beside the markers, and a leak would bring the marker back.
+  const from = new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10);
+  const to = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
   const outputs = [];
   for (const [name, args] of [
-    ['whats_new', { since: new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10) }],
-    ['work_log', { from: new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10), to: new Date(Date.now() + 864e5).toISOString().slice(0, 10) }],
+    ['whats_new', { since: from }],
+    ['work_log', { from, to }],
     ['work_log', {}],
-    ['search', { words: 'HELDWORD' }],
-    ['search', { words: 'DUEWORD' }],
-    ['search', { words: 'OTHERWORD' }],
-    ['search', { words: 'STAGEDWORD' }],
-    ['search', { words: 'held back not due someone else' }],
+    ['search', { words: 'shown work' }], // must FIND the shown row
+    ['search', { words: 'heron lantern' }], // beside HELDWORD
+    ['search', { words: 'walrus kettle' }], // beside DUEWORD
+    ['search', { words: 'falcon ribbon' }], // beside OTHERWORD, the other project's entry
+    ['search', { words: 'quartz meadow' }], // beside STAGEDWORD
+    ['search', { words: 'cobalt orchard' }], // beside OTHERWORD, the other project's request
     ['my_requests', {}],
     ['request', { id: noteId('OTHERWORD') }],
     ['request', { id: noteId('STAGEDWORD') }],
     ['guide', {}],
   ]) {
     const r = await callTool(keyA, name, args);
-    outputs.push(`${name}: ${r.text}`);
+    const label = name === 'search' ? `search "${args.words}"` : name === 'request' ? 'request (a forbidden id)' : `${name} ${JSON.stringify(args)}`;
+    outputs.push({ label, text: r.text, isError: r.isError });
   }
-  const all = outputs.join('\n');
-  check(/Connector shown work/.test(all), 'the shown day is returned');
-  check(!/HELD BACK|HELDWORD/.test(all), 'a day held by visible is never returned by any tool');
-  check(!/NOT DUE YET|DUEWORD/.test(all), 'a day released later is never returned by any tool');
-  check(!/SOMEONE ELSE|OTHERWORD/.test(all), 'the other project\'s rows are never returned');
-  check(!/STAGEDWORD/.test(all), 'a staged studio note is never returned');
+  // On a failure, say which call held the marker and show 80 characters around
+  // it. What is shown is this script's own seeded text, never a key.
+  const where = (re) =>
+    outputs.flatMap((o) => {
+      const m = re.exec(o.text);
+      if (!m) return [];
+      const at = Math.max(0, m.index - 40);
+      return [`${o.label}: ...${o.text.slice(at, at + 80).replace(/\s+/g, ' ')}...`];
+    }).join(' | ');
+  const never = (re, m) => { const w = where(re); check(!w, m, w); };
+  check(outputs.find((o) => o.label === 'search "shown work"')?.text.includes('Connector shown work'),
+    'search finds the shown row (the search itself works)');
+  never(/HELD BACK|HELDWORD/, 'a day held by visible is never returned by any tool');
+  never(/NOT DUE YET|DUEWORD/, 'a day released later is never returned by any tool');
+  never(/SOMEONE ELSE|OTHERWORD/, 'the other project\'s rows are never returned');
+  never(/STAGEDWORD/, 'a staged studio note is never returned');
+  const all = outputs.map((o) => o.text).join('\n');
   check(!all.includes(held) && !all.includes(foreign), 'no held or foreign object path appears');
+
+  // The same, without search: read straight from the listing tools.
+  const forbiddenTitles = ['HELD BACK', 'NOT DUE YET', 'SOMEONE ELSE WORK'];
+  for (const [name, args] of [['work_log', { from, to }], ['whats_new', { since: from }]]) {
+    const t = (await callTool(keyA, name, args)).text;
+    const leaked = forbiddenTitles.filter((x) => t.includes(x));
+    check(t.includes('Connector shown work') && !leaked.length,
+      `${name} over the seeded range holds the shown day and no held or foreign one`, leaked.join(', ') || 'shown day missing');
+  }
+  const mine = (await callTool(keyA, 'my_requests', {})).text;
+  check(!mine.includes('STAGEDWORD') && !mine.includes('OTHERWORD'), 'my_requests holds neither the staged note nor the other project\'s request');
+  for (const t of ['STAGEDWORD', 'OTHERWORD']) {
+    const r = await callTool(keyA, 'request', { id: noteId(t) });
+    check(r.isError && /no request with that id/.test(r.text), `request with the ${t === 'STAGEDWORD' ? 'staged note' : 'other project\'s request'} id answers not found`);
+  }
 
   console.log('\n=== screenshots ===');
   const withPic = await callTool(keyA, 'request', { id: noteId('Answered with a picture') });
