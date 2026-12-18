@@ -2,7 +2,7 @@
 # The Studio app's gate. One command, the way Limicon and UnImpact have one.
 #
 #   bash gate.sh              types, build, and every verifier
-#   bash gate.sh --fast       types and build only, no database
+#   bash gate.sh --fast       types, unit tests and build; no database, no env file
 #
 # Why this exists: the checks were all here already but spread across twelve
 # script names, each needing its env sourced by hand, and two of them silently
@@ -51,21 +51,43 @@ email=$(git config user.email)
 report $? "commit author is the pentinian noreply ($email)"
 
 # ------------------------------------------------------------------ env -----
-step "env"
-if [[ ! -f .env.local ]]; then
-  echo "   FAIL: no .env.local"; exit 1
+# Fast means no database, so fast reads no env file and needs none: types, the
+# unit tests and the build all run without a key in the environment.
+if [[ "$FAST" -eq 1 ]]; then
+  step "env (fast: no env file read)"
+  export APP="$APP_URL"
+  export NEXT_PUBLIC_SITE_URL="$APP_URL"
+  echo "   skipped: .env.local is not read in --fast"
+else
+  step "env"
+  if [[ ! -f .env.local ]]; then
+    echo "   FAIL: no .env.local"; exit 1
+  fi
+  set -a; source .env.local; set +a
+  # Empty is not absent. Override whatever the file left blank.
+  export APP="$APP_URL"
+  export NEXT_PUBLIC_SITE_URL="$APP_URL"
+  [[ -n "${NEXT_PUBLIC_SUPABASE_URL:-}" && -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ]]
+  report $? "supabase keys present (values never printed)"
 fi
-set -a; source .env.local; set +a
-# Empty is not absent. Override whatever the file left blank.
-export APP="$APP_URL"
-export NEXT_PUBLIC_SITE_URL="$APP_URL"
-[[ -n "${NEXT_PUBLIC_SUPABASE_URL:-}" && -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ]]
-report $? "supabase keys present (values never printed)"
 
 # ----------------------------------------------------------------- types ----
 step "tsc --noEmit"
 npx tsc --noEmit
 report $? "types clean"
+
+# ------------------------------------------------------------ unit tests ----
+# Plain node, no database, no network. The connector's key, its visibility
+# rules and its protocol are proved here on every run, fast or full, so a change
+# that breaks a refusal fails the gate before anything is built.
+for t in lib/connector/key.test.mjs lib/connector/rules.test.mjs \
+         lib/connector/protocol.test.mjs lib/worklog/parse.test.mjs; do
+  step "node $t"
+  log="/tmp/pentinian-$(basename "$t" .mjs).log"
+  node "$t" > "$log" 2> "$log.err"
+  code=$?
+  report $code "$(tail -1 "$log") (log: $log)"
+done
 
 # ----------------------------------------------------------------- build ----
 step "next build"
@@ -111,7 +133,7 @@ trap cleanup EXIT
 # context carrying a staff cookie is how a privacy check passes for the wrong
 # reason.
 for s in verify-privacy verify-window verify-console verify-replies \
-         verify-window-brain verify-brain verify-nonadmin verify-mail-key probe-reply-failure \
+         verify-window-brain verify-brain verify-nonadmin verify-mail-key verify-connector probe-reply-failure \
          probe-atelier-upload; do
   step "$s"
   node "scripts/$s.mjs" > "/tmp/pentinian-$s.log" 2>&1

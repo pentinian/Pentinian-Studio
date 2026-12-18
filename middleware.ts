@@ -182,9 +182,11 @@ export async function middleware(request: NextRequest) {
 // Two routes stay out. /api/inbound is Resend delivering a letter and /api/cron is
 // the scheduler: both are machines carrying their own credentials, neither has a
 // session, and neither should be handed cookies. /auth stays out because the
-// callback is mid-exchange and must own its own cookie writes.
+// callback is mid-exchange and must own its own cookie writes. /api/mcp is the
+// Window connector: a client's Claude carrying a connector key, never a session,
+// so no cookie work runs for it (app/api/mcp/route.ts).
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|login|no-access|auth|api/inbound|api/cron).*)',
+    '/((?!_next/static|_next/image|favicon.ico|login|no-access|auth|api/inbound|api/cron|api/mcp).*)',
   ],
 };

@@ -9,7 +9,9 @@ import { createClient } from '@supabase/supabase-js';
 // It also tolerates the table not existing yet, so the app runs normally before
 // supabase/health.sql has been applied.
 
-export type EventKind = 'sync' | 'cron' | 'notify' | 'release' | 'access';
+// connector: a tool call through /api/mcp (app/api/mcp/route.ts). Detail is the tool
+// name, meta is { project, person }; never the arguments, never anyone's words.
+export type EventKind = 'sync' | 'cron' | 'notify' | 'release' | 'access' | 'connector';
 
 export async function record(
   kind: EventKind,
