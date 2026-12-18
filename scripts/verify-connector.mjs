@@ -25,6 +25,14 @@
  *
  * One email may reach the studio's own notify address (the one filing that goes
  * through the tool with notifications configured). Nothing goes to anyone else.
+ *
+ *   READ_ONLY=1 APP=https://studio.pentinian.com node scripts/verify-connector.mjs
+ *
+ * READ_ONLY=1 is the mode for the live address, where a notification is a real
+ * email. It seeds and cleans up exactly as above and proves every refusal and
+ * every read, but it never calls send_to_studio and skips the cap test, so
+ * nothing is filed through the route and no notification can be sent. It says
+ * so in its output. Without the variable the script runs in full.
  */
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
@@ -33,6 +41,7 @@ import { mintConnectorKey } from './connector-key.mjs';
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SVC = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const APP = process.env.APP;
+const READ_ONLY = process.env.READ_ONLY === '1';
 if (!URL_ || !SVC || !APP) {
   console.error('Missing env. Run: set -a; source .env.local; set +a; and set APP to the running app.');
   process.exit(1);
@@ -155,6 +164,8 @@ try {
   check((await rpc(keyA, 'ping', {}, { header: 'x-api-key' })).status === 200, 'x-api-key works too');
   const getRes = await fetch(ENDPOINT);
   check(getRes.status === 405 && getRes.headers.get('allow') === 'POST', 'GET is 405 with Allow: POST');
+  const optRes = await fetch(ENDPOINT, { method: 'OPTIONS' });
+  check(optRes.status === 204 && optRes.headers.get('allow') === 'POST, OPTIONS', 'OPTIONS is 204 with Allow: POST, OPTIONS');
 
   console.log('\n=== what it shows ===');
   const outputs = [];
@@ -190,35 +201,39 @@ try {
   check(!outside.isError && !/Screenshot/.test(outside.text), 'an object outside the project folder gets no link');
 
   console.log('\n=== filing ===');
-  const words = `  connector verify ${stamp}\nkept exactly  `;
-  const filed = await callTool(keyA, 'send_to_studio', { kind: 'request', title: 'Verify filing', words, note: 'Verifier note.' });
-  check(!filed.isError, 'send_to_studio answers', filed.text.slice(0, 120));
-  const { data: mineRows } = await svc.from('project_notes').select('id,project_id,kind,status,from_client,author_id,released_at,body')
-    .like('body', `%connector verify ${stamp}%`);
-  for (const r of mineRows ?? []) made.notes.push(r.id);
-  check(mineRows?.length === 1, 'exactly one row landed', String(mineRows?.length));
-  const row = mineRows?.[0];
-  check(row && row.project_id === a.project && row.kind === 'request' && row.status === 'open' && row.from_client === true
-    && row.author_id === a.user && row.released_at === null, 'on the right project, open, from the client, by the client, unreleased');
-  check(row?.body?.includes(`His words:\n${words}\n`) && row?.body?.endsWith(FILED_MARK), 'their words kept exactly, marked as from the connector');
-  const { count: onB } = await svc.from('project_notes').select('id', { count: 'exact', head: true })
-    .eq('project_id', b.project).like('body', `%${FILED_MARK}`);
-  check(onB === 0, 'nothing landed on the other project');
+  if (READ_ONLY) {
+    console.log('  SKIPPED  READ_ONLY=1: send_to_studio and the cap test were not run; nothing was filed and no notification was sent');
+  } else {
+    const words = `  connector verify ${stamp}\nkept exactly  `;
+    const filed = await callTool(keyA, 'send_to_studio', { kind: 'request', title: 'Verify filing', words, note: 'Verifier note.' });
+    check(!filed.isError, 'send_to_studio answers', filed.text.slice(0, 120));
+    const { data: mineRows } = await svc.from('project_notes').select('id,project_id,kind,status,from_client,author_id,released_at,body')
+      .like('body', `%connector verify ${stamp}%`);
+    for (const r of mineRows ?? []) made.notes.push(r.id);
+    check(mineRows?.length === 1, 'exactly one row landed', String(mineRows?.length));
+    const row = mineRows?.[0];
+    check(row && row.project_id === a.project && row.kind === 'request' && row.status === 'open' && row.from_client === true
+      && row.author_id === a.user && row.released_at === null, 'on the right project, open, from the client, by the client, unreleased');
+    check(row?.body?.includes(`His words:\n${words}\n`) && row?.body?.endsWith(FILED_MARK), 'their words kept exactly, marked as from the connector');
+    const { count: onB } = await svc.from('project_notes').select('id', { count: 'exact', head: true })
+      .eq('project_id', b.project).like('body', `%${FILED_MARK}`);
+    check(onB === 0, 'nothing landed on the other project');
 
-  // The cap: 18 more straight into the table (no mail), so this project holds 19
-  // connector filings; the tool's 20th lands, the 21st is refused.
-  const fill = Array.from({ length: 18 }, (_, i) => ({ project_id: a.project, kind: 'request', title: `cap ${i}`,
-    body: `cap fill\n\n${FILED_MARK}`, status: 'open', from_client: true, author_id: a.user, released_at: null }));
-  const { data: filler, error: fErr } = await svc.from('project_notes').insert(fill).select('id');
-  if (fErr) throw fErr;
-  made.notes.push(...filler.map((r) => r.id));
-  const twentieth = await callTool(keyA, 'send_to_studio', { kind: 'question', title: 'Twentieth', words: `twentieth ${stamp}`, note: 'n' });
-  check(!twentieth.isError, 'the 20th filing in a day lands');
-  const twentyFirst = await callTool(keyA, 'send_to_studio', { kind: 'question', title: 'Twenty first', words: `twentyfirst ${stamp}`, note: 'n' });
-  check(twentyFirst.isError && /24 hours/.test(twentyFirst.text), 'the 21st is refused');
-  const { data: extra } = await svc.from('project_notes').select('id,body').eq('project_id', a.project).like('body', `%${stamp}%`);
-  for (const r of extra ?? []) if (!made.notes.includes(r.id)) made.notes.push(r.id);
-  check(!(extra ?? []).some((r) => r.body.includes(`twentyfirst ${stamp}`)), 'the refused filing wrote nothing');
+    // The cap: 18 more straight into the table (no mail), so this project holds 19
+    // connector filings; the tool's 20th lands, the 21st is refused.
+    const fill = Array.from({ length: 18 }, (_, i) => ({ project_id: a.project, kind: 'request', title: `cap ${i}`,
+      body: `cap fill\n\n${FILED_MARK}`, status: 'open', from_client: true, author_id: a.user, released_at: null }));
+    const { data: filler, error: fErr } = await svc.from('project_notes').insert(fill).select('id');
+    if (fErr) throw fErr;
+    made.notes.push(...filler.map((r) => r.id));
+    const twentieth = await callTool(keyA, 'send_to_studio', { kind: 'question', title: 'Twentieth', words: `twentieth ${stamp}`, note: 'n' });
+    check(!twentieth.isError, 'the 20th filing in a day lands');
+    const twentyFirst = await callTool(keyA, 'send_to_studio', { kind: 'question', title: 'Twenty first', words: `twentyfirst ${stamp}`, note: 'n' });
+    check(twentyFirst.isError && /24 hours/.test(twentyFirst.text), 'the 21st is refused');
+    const { data: extra } = await svc.from('project_notes').select('id,body').eq('project_id', a.project).like('body', `%${stamp}%`);
+    for (const r of extra ?? []) if (!made.notes.includes(r.id)) made.notes.push(r.id);
+    check(!(extra ?? []).some((r) => r.body.includes(`twentyfirst ${stamp}`)), 'the refused filing wrote nothing');
+  }
 
   console.log('\n=== revoke ===');
   const { data: au } = await svc.auth.admin.getUserById(a.user);
