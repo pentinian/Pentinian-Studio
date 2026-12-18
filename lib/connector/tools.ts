@@ -232,7 +232,7 @@ export function rangeBlock(groups: DayGroup[]): string {
   if (reasons.size) {
     const loose = total - splitReason;
     const tail = [
-      uncounted ? `${uncounted} ${uncounted === 1 ? 'piece' : 'pieces'} outside 5 AM to 10 PM ${uncounted === 1 ? 'is' : 'are'} not counted and left out` : '',
+      uncounted ? `${uncounted} ${uncounted === 1 ? 'piece' : 'pieces'} outside the counted hours ${uncounted === 1 ? 'is' : 'are'} not counted and left out` : '',
       Math.abs(loose) >= 0.01 ? `${hoursWord(loose)} ${Math.abs(loose) === 1 ? 'has' : 'have'} no reason figure` : '',
     ].filter(Boolean).join('; ');
     out.push(`By reason, summed from the pieces: ${byHours(reasons)}.${tail ? ` (${tail.charAt(0).toUpperCase()}${tail.slice(1)}.)` : ''}`);
