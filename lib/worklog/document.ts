@@ -14,7 +14,7 @@
 // sheet that disagrees with itself is never served.
 
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import { parseDay, type Chunk, type Day } from './parse';
+import { isNewName, parseDay, type Chunk, type Day } from './parse';
 export const STUDIO_TZ = 'America/Los_Angeles';
 
 /** The columns the route reads from work_log_released. */
@@ -38,6 +38,21 @@ const JOB_NAME: Record<Job | 'both', string> = {
   both: 'Both',
 };
 const JOB_COL: Record<Job, string> = { artinian: 'Artinian', caveman: 'Caveman' };
+
+// The shop called Caveman Gems is Artinian & Co. from the week of December 10,
+// 2026; a day may be written with either name, and both are the `caveman` job.
+// The day line is read with either. What is printed: a chunk's company is the
+// name as written on its day; a column for the job uses the newest name written
+// in the range, and today's names when the range writes no new one, so a range
+// of old days prints exactly what it printed before the rename.
+const JOB_LINE: Record<Job, string> = {
+  artinian: 'Artinian Gems',
+  caveman: String.raw`(?:Caveman Gems|Artinian\s+(?:&|and)\s+Co\b\.?)`,
+};
+
+/** The job's name for one chunk: as written on its day when that is the new name. */
+const nameOf = (c: Chunk) =>
+  c.job === 'caveman' && isNewName(c.company) ? c.company!.trim() : c.job ? JOB_NAME[c.job] : '';
 
 export type LogRow = {
   date: string; // YYYY-MM-DD
@@ -81,6 +96,8 @@ export type LogModel = {
   staff: boolean;
   days: LogDay[];
   jobs: Job[];
+  /** The worksheet's column heading for each job, for this range. */
+  columns: Record<Job, string>;
   totalMinutes: number;
   rows: LogRow[];
 };
@@ -175,7 +192,7 @@ function readSplit(raw: string): { line: string; split: Partial<Record<Job, numb
     if (!m) continue;
     const split: Partial<Record<Job, number>> = {};
     for (const j of JOBS) {
-      const h = m[3].match(new RegExp(`${JOB_NAME[j]}\\s+([\\d.]+)\\s*h`, 'i'));
+      const h = m[3].match(new RegExp(`${JOB_LINE[j]}\\s+([\\d.]+)\\s*h`, 'i'));
       if (h) split[j] = Math.round(Number(h[1]) * 60);
     }
     return { line: l.trim(), split: Object.keys(split).length ? split : null };
@@ -314,7 +331,7 @@ export function buildLog(opts: {
             date,
             start: chunk.start,
             end: chunk.end,
-            job: chunk.job ? JOB_NAME[chunk.job] : '',
+            job: nameOf(chunk),
             place: (chunk.placeLabel ?? '').toLowerCase(),
             title: clean(chunk.title),
             hours: Number(hrs(m)),
@@ -338,7 +355,7 @@ export function buildLog(opts: {
           date,
           start: c.start,
           end: c.end,
-          job: c.job ? JOB_NAME[c.job] : '',
+          job: nameOf(c),
           place: ['not counted', (c.placeLabel ?? '').toLowerCase()].filter(Boolean).join(', '),
           title: clean(c.title),
           hours: 0,
@@ -348,6 +365,18 @@ export function buildLog(opts: {
   }
 
   const totalMinutes = days.reduce((n, d) => n + d.minutes, 0);
+  // The newest new name written anywhere in the range heads the column; with
+  // none, the headings are today's, unchanged.
+  let newest: string | null = null;
+  for (const d of [...days].reverse()) {
+    for (const pc of [...d.pieces].reverse()) {
+      const names = [...(pc.day.totals?.jobs.map((j) => j.label) ?? []), ...pc.day.chunks.map((c) => c.company)];
+      newest = names.find((x) => isNewName(x))?.trim() ?? null;
+      if (newest) break;
+    }
+    if (newest) break;
+  }
+  const columns: Record<Job, string> = newest ? { artinian: JOB_NAME.artinian, caveman: newest } : { ...JOB_COL };
   const model: LogModel = {
     project: opts.project,
     from: opts.from,
@@ -355,6 +384,7 @@ export function buildLog(opts: {
     staff: opts.staff,
     days,
     jobs: JOBS.filter((j) => seenJobs.has(j)),
+    columns,
     totalMinutes,
     rows,
   };
@@ -551,7 +581,7 @@ export async function toPdf(m: LogModel): Promise<Uint8Array> {
   ];
   const figL = M + 270;
   const figStep = (R - figL) / (jobs.length + 1);
-  jobs.forEach((j, i) => cols.push({ label: JOB_COL[j], x: figL + figStep * (i + 1), align: 'r' }));
+  jobs.forEach((j, i) => cols.push({ label: m.columns[j], x: figL + figStep * (i + 1), align: 'r' }));
   cols.push({ label: 'Total', x: R, align: 'r' });
 
   const head = () => {
@@ -722,7 +752,7 @@ export async function toPdf(m: LogModel): Promise<Uint8Array> {
         p.y -= 4;
       }
       for (const c of piece.uncounted) {
-        const who = c.job ? ` (${JOB_NAME[c.job]})` : '';
+        const who = c.job ? ` (${nameOf(c)})` : '';
         p.para(
           clean(`${clock24(c.start)} to ${clock24(c.end)}, not counted: ${c.title}${who}`),
           M, textW, 8.5, f.italic, INK3, 1.6,

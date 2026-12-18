@@ -1,4 +1,4 @@
-import { parseDay, clock12, type Day } from '../worklog/parse';
+import { parseDay, clock12, type Day, type Job } from '../worklog/parse';
 import { splitWhy } from '../window/reason';
 import { topicsFor } from './guide';
 import { FILED_MARK } from './rules';
@@ -42,6 +42,8 @@ const DETAIL_DAYS = 14;
 const MAX_BODY = 8000;
 const MAX_TITLE = 120;
 const DAILY_CAP = 20;
+const SEARCH_HITS = 8;
+const HIT_CHARS = 300;
 
 // The Window's own words for a request's state (app/window/Console.tsx, STATUS).
 const STATUS: Record<string, string> = {
@@ -152,31 +154,118 @@ function dayLine(g: DayGroup, now: number): string {
   return `${dayName(g.key, now)}: ${hoursWord(minutesOf(g) / 60)}${about ? `. ${about}` : ''}`;
 }
 
-/** A day in full, as the Window draws it when it is opened. */
-export function dayText(g: DayGroup, ctx: Pick<ToolContext, 'now' | 'site'>): string {
+/** Cut at n characters on a word, marked with "..." when cut. */
+export function cut(t: string, n: number): string {
+  if (t.length <= n) return t;
+  const head = t.slice(0, n - 3);
+  const sp = head.lastIndexOf(' ');
+  return `${(sp > n / 2 ? head.slice(0, sp) : head).replace(/[\s,;:.]+$/, '')}...`;
+}
+
+export type Detail = 'summary' | 'full';
+
+/** Hours by reason, summed from the day's counted pieces. Null when the pieces
+ *  carry no hours (the day's sentence and its pieces disagree). */
+function reasonHours(d: Day): Map<string, number> | null {
+  const live = d.chunks.filter((c) => c.counted);
+  if (!live.length || live.some((c) => c.hours == null)) return null;
+  const m = new Map<string, number>();
+  for (const c of live) {
+    const r = c.reason ?? 'No reason given';
+    m.set(r, (m.get(r) ?? 0) + (c.hours ?? 0));
+  }
+  return m;
+}
+
+const byHours = (m: Map<string, number>) =>
+  [...m.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([r, h]) => `${r} ${hours(h)}`).join(', ');
+
+/** The day's own figures: by company and by reason, or one line saying why not. */
+function dayFigures(d: Day): string[] {
+  if (d.hoursAgree === false) {
+    return ['This day\'s own sentence and its pieces do not agree on the hours, so no figure by company or by reason is given for it. Its total above is the Window\'s.'];
+  }
+  const out: string[] = [];
+  if (d.totals?.jobs.length) out.push(`By company: ${d.totals.jobs.map((j) => `${j.label} ${hours(j.hours)}`).join(', ')}.`);
+  const r = reasonHours(d);
+  if (r?.size) out.push(`By reason: ${byHours(r)}.`);
+  return out;
+}
+
+/** One block for the whole range: days, hours, by company, by reason. Every
+ *  figure is a sum of the day figures printed below it. */
+export function rangeBlock(groups: DayGroup[]): string {
+  const total = groups.reduce((n, g) => n + minutesOf(g), 0) / 60;
+  const out = [`Totals for ${groups.length === 1 ? 'this day' : `these ${groups.length} days`}: ${hoursWord(total)}.`];
+
+  // By company, by job, under the newest name the range writes for it; a job
+  // written two ways in the range says so.
+  const jobs = new Map<Job, { label: string; hours: number; names: Set<string> }>();
+  const reasons = new Map<string, number>();
+  let splitCo = 0, splitReason = 0, uncounted = 0;
+  const open: string[] = [];
+  for (const g of groups) {
+    const d = chunked(g);
+    if (!d || d.hoursAgree === false) { open.push(g.key); continue; }
+    uncounted += d.chunks.filter((c) => !c.counted).length;
+    if (d.totals?.jobs.length) {
+      for (const j of d.totals.jobs) {
+        const cur = jobs.get(j.job) ?? { label: j.label, hours: 0, names: new Set<string>() };
+        cur.hours += j.hours;
+        cur.names.add(j.label);
+        jobs.set(j.job, cur); // groups run newest first, so the first label kept is the newest
+        splitCo += j.hours;
+      }
+    }
+    const r = reasonHours(d);
+    if (r) for (const [k, h] of r) { reasons.set(k, (reasons.get(k) ?? 0) + h); splitReason += h; }
+  }
+  if (jobs.size) {
+    const RANK = (j: Job) => (j === 'artinian' ? 0 : j === 'caveman' ? 1 : j === 'both' ? 2 : 3);
+    const parts = [...jobs.entries()].sort((x, y) => RANK(x[0]) - RANK(y[0])).map(([, j]) => {
+      const also = [...j.names].filter((x) => x !== j.label);
+      return `${j.label} ${hours(j.hours)}${also.length ? ` (written ${also.join(' and ')} on earlier days)` : ''}`;
+    });
+    const loose = total - splitCo;
+    out.push(`By company: ${parts.join(', ')}.${Math.abs(loose) >= 0.01 ? ` ${hoursWord(loose)} ${Math.abs(loose) === 1 ? 'is' : 'are'} not split by company.` : ''}`);
+  }
+  if (reasons.size) {
+    const loose = total - splitReason;
+    const tail = [
+      uncounted ? `${uncounted} ${uncounted === 1 ? 'piece' : 'pieces'} outside 5 AM to 10 PM ${uncounted === 1 ? 'is' : 'are'} not counted and left out` : '',
+      Math.abs(loose) >= 0.01 ? `${hoursWord(loose)} ${Math.abs(loose) === 1 ? 'has' : 'have'} no reason figure` : '',
+    ].filter(Boolean).join('; ');
+    out.push(`By reason, summed from the pieces: ${byHours(reasons)}.${tail ? ` (${tail.charAt(0).toUpperCase()}${tail.slice(1)}.)` : ''}`);
+  }
+  if (open.length) {
+    out.push(`${open.length === 1 ? 'One day' : `${open.length} days`} (${open.join(', ')}) ${open.length === 1 ? 'is' : 'are'} not split by company or reason: ${open.length === 1 ? 'its' : 'their'} hours count in the total only.`);
+  }
+  out.push('Give these figures as they are written here. Do not work one out by subtraction.');
+  return out.join('\n');
+}
+
+/** A day, as the Window draws it when it is opened. In summary each piece is one
+ *  entry: time, title, company and place, reason, hours, and what was done. */
+export function dayText(g: DayGroup, ctx: Pick<ToolContext, 'now' | 'site'>, detail: Detail = 'full'): string {
   const out: string[] = [];
   const total = minutesOf(g) / 60;
   out.push(`${dayName(g.key, ctx.now)} (${g.key}). ${hoursWord(total)}.`);
   const d = chunked(g);
   if (d) {
     if (d.purpose) out.push(`Purpose: ${d.purpose}`);
-    if (d.ran) out.push(`Worked ${clock12(d.ran.start)} to ${clock12(d.ran.end)}.`);
-    if (d.totals?.jobs.length) {
-      out.push(`By company: ${d.totals.jobs.map((j) => `${j.label} ${hours(j.hours)}`).join(', ')}.`);
-    }
-    const byReason = new Map<string, number>();
-    for (const c of d.chunks) {
-      if (!c.counted || c.hours == null) continue;
-      const r = c.reason ?? 'No reason given';
-      byReason.set(r, (byReason.get(r) ?? 0) + c.hours);
-    }
-    if (byReason.size) {
-      out.push(`By reason: ${[...byReason.entries()].sort((a, b) => b[1] - a[1]).map(([r, h]) => `${r} ${hours(h)}`).join(', ')}.`);
-    }
+    if (d.ran && detail === 'full') out.push(`Worked ${clock12(d.ran.start)} to ${clock12(d.ran.end)}.`);
+    out.push(...dayFigures(d));
     for (const c of d.chunks) {
       const where = [c.company, c.placeLabel].filter(Boolean).join(', ');
-      const h = c.hours == null ? '' : ` ${hoursWord(c.hours)}${c.parallel ? ', in parallel' : ''}.`;
-      out.push(`* ${clock12(c.start)} to ${clock12(c.end)}${c.counted ? '' : ', not counted'}: ${c.title}${where ? ` (${where})` : ''}.${c.reason ? ` Reason: ${c.reason}.` : ''}${h}`);
+      // A summary piece is time, title, company and place, reason, and what was
+      // done (the brief's list); its hours are in the day's figures above it.
+      const h = c.hours == null || detail === 'summary' ? '' : ` ${hoursWord(c.hours)}${c.parallel ? ', in parallel' : ''}.`;
+      const head = `* ${clock12(c.start)} to ${clock12(c.end)}${c.counted ? '' : ', not counted'}: ${c.title}${where ? ` (${where})` : ''}.${c.reason ? ` Reason: ${c.reason}.` : ''}${h}`;
+      if (detail === 'summary') {
+        out.push(`${head}${c.notes[1] ? ` What was done: ${c.notes[1]}` : ''}`);
+        continue;
+      }
+      out.push(head);
       // The day grammar puts why it was needed first and what was done second.
       if (c.notes[0]) out.push(`  Why it was needed: ${c.notes[0]}`);
       if (c.notes[1]) out.push(`  What was done: ${c.notes[1]}`);
@@ -187,24 +276,43 @@ export function dayText(g: DayGroup, ctx: Pick<ToolContext, 'now' | 'site'>): st
     for (const e of g.entries) {
       const w = splitWhy(e.why);
       const len = e.minutes ? `, about ${hoursWord(e.minutes / 60)}` : '';
-      out.push(`* ${clock(e.started_at) || 'Time not given'}${len}: ${e.title || 'Work'}${e.area ? ` (${e.area})` : ''}.${w.reason ? ` Reason: ${w.reason}.` : ''}`);
+      const head = `* ${clock(e.started_at) || 'Time not given'}${len}: ${e.title || 'Work'}${e.area ? ` (${e.area})` : ''}.${w.reason ? ` Reason: ${w.reason}.` : ''}`;
+      if (detail === 'summary') {
+        out.push(`${head}${e.eli5 ? ` What happened: ${cut(e.eli5.replace(/\s+/g, ' ').trim(), HIT_CHARS)}` : ''}`);
+        continue;
+      }
+      out.push(head);
       if (w.sentence) out.push(`  Why it was needed: ${w.sentence}`);
       // A body the parser cannot place is given as written, never summarized.
       if (e.eli5) out.push(`  What happened: ${e.eli5}`);
     }
   }
   out.push(...extras(g.entries));
-  out.push(`On the Window: ${ctx.site}/window (open ${dayName(g.key, ctx.now)} in the calendar).`);
+  if (detail === 'full') out.push(`On the Window: ${ctx.site}/window (open ${dayName(g.key, ctx.now)} in the calendar).`);
   return out.join('\n');
 }
 
-/** Days, newest first: every day in full up to DETAIL_DAYS, and past that a line
- *  each for the rest so nothing in the range is silently left out. */
-function daysText(groups: DayGroup[], ctx: ToolContext): string {
-  const full = groups.slice(0, DETAIL_DAYS).map((g) => dayText(g, ctx)).join('\n\n');
-  if (groups.length <= DETAIL_DAYS) return full;
-  const rest = groups.slice(DETAIL_DAYS).map((g) => `* ${dayLine(g, ctx.now)}`).join('\n');
-  return `${full}\n\nAlso in this range, in brief (ask work_log for a narrower range to read them in full):\n${rest}`;
+/** The detail asked for, or the default: full for one or two days, else summary. */
+function detailOf(a: Args, days: number): Detail {
+  const v = a.detail;
+  if (v === undefined || v === null || v === '') return days <= 2 ? 'full' : 'summary';
+  if (v !== 'summary' && v !== 'full') throw new Plain('detail must be summary or full.');
+  return v;
+}
+
+/** Days, newest first, after one block of totals for the range: every day up to
+ *  DETAIL_DAYS, and past that a line each for the rest so nothing in the range
+ *  is silently left out. */
+function daysText(groups: DayGroup[], ctx: ToolContext, detail: Detail): string {
+  const parts = [rangeBlock(groups), groups.slice(0, DETAIL_DAYS).map((g) => dayText(g, ctx, detail)).join('\n\n')];
+  if (groups.length > DETAIL_DAYS) {
+    const rest = groups.slice(DETAIL_DAYS).map((g) => `* ${dayLine(g, ctx.now)}`).join('\n');
+    parts.push(`Also in this range, in brief (ask work_log for a narrower range to read them in full):\n${rest}`);
+  }
+  if (detail === 'summary') {
+    parts.push(`This is the summary: each piece's why it was needed and its items are left out. For the rest, call work_log with one day as both from and to, or call again with detail full. On the Window: ${ctx.site}/window`);
+  }
+  return parts.join('\n\n');
 }
 
 // --------------------------------------------------------------- requests
@@ -236,26 +344,36 @@ const text = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] 
 // ------------------------------------------------------------------ tools
 
 const DATE = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
+const DETAIL = {
+  type: 'string',
+  enum: ['summary', 'full'],
+  description: 'summary: one line a piece. full: everything. Default: full for one or two days, summary for more.',
+};
 
 export const TOOLS = [
   {
     name: 'whats_new',
     title: 'What is new',
     description:
-      'Call this first in a conversation, and whenever the person asks what has happened. Returns, in order: their requests that the studio has answered (In hand, Done or Not doing) and any filed since the date, then each day of work shown on their Window since the date, newest first, with hours, the purpose of the day, each piece of work with its reason and why it was needed, links, and the Window address. `since` is a date (YYYY-MM-DD), default 7 days ago, at most 92 days back.',
-    inputSchema: { type: 'object', properties: { since: { ...DATE, description: 'Start date, YYYY-MM-DD. Default: 7 days ago.' } }, additionalProperties: false },
+      'Call this first in a conversation, and whenever the person asks what has happened. Returns, in order: their requests that the studio has answered (In hand, Done or Not doing) and any filed since the date, then each day of work shown on their Window since the date, newest first, after one block of totals for the range (hours, by company, by reason). `since` is a date (YYYY-MM-DD), default 7 days ago, at most 92 days back. `detail`: summary (each piece in one line, with what was done) or full (with why it was needed and the items); default full for one or two days, summary for more.',
+    inputSchema: {
+      type: 'object',
+      properties: { since: { ...DATE, description: 'Start date, YYYY-MM-DD. Default: 7 days ago.' }, detail: DETAIL },
+      additionalProperties: false,
+    },
     annotations: { readOnlyHint: true },
   },
   {
     name: 'work_log',
     title: 'Work log',
     description:
-      'The days of work shown on the person\'s Window between two dates, newest first: hours for the day, by company and by reason, then every piece of work with its time, reason, why it was needed, what was done, and links. Use it when they ask about a particular week or day. At most 92 days at a time. With no dates it returns the most recent 7 days that hold work.',
+      'The days of work shown on the person\'s Window between two dates, newest first, after one block of totals for the range: hours for each day, by company and by reason, then every piece of work with its time, reason and what was done (and in full, why it was needed and its items). Use it when they ask about a particular week or day. At most 92 days at a time. With no dates it returns the most recent 7 days that hold work. `detail`: summary or full; default full for one or two days, summary for more.',
     inputSchema: {
       type: 'object',
       properties: {
         from: { ...DATE, description: 'First day, YYYY-MM-DD.' },
         to: { ...DATE, description: 'Last day, YYYY-MM-DD.' },
+        detail: DETAIL,
       },
       additionalProperties: false,
     },
@@ -265,7 +383,7 @@ export const TOOLS = [
     name: 'search',
     title: 'Search the work',
     description:
-      'Search everything shown on the person\'s Window: every piece of work on every day, their requests, and the studio\'s guide. Use it to answer a question about how something was built or whether it exists, and ALWAYS before telling them something is missing. Returns the best matches, each with its day or request id. Words are matched loosely; try a second wording if the first finds nothing.',
+      'Search everything shown on the person\'s Window: every piece of work on every day, their requests, and the studio\'s guide. Use it to answer a question about how something was built or whether it exists, and ALWAYS before telling them something is missing. Returns the best 8 matches, each with its day, time, reason and what was done, or its request id; open the day with work_log for the rest. Words are matched loosely; try a second wording if the first finds nothing.',
     inputSchema: {
       type: 'object',
       properties: { words: { type: 'string', minLength: 1, maxLength: 200, description: 'What to look for, in plain words.' } },
@@ -278,7 +396,7 @@ export const TOOLS = [
     name: 'guide',
     title: 'Guide to the build',
     description:
-      'The studio\'s plain words guide to this build. With no topic, returns the list of topics. With a topic (its name or slug), returns that topic in full. Use it when the person asks how a part of the build works. If the studio has not published a guide yet it says so; answer from search instead.',
+      'The studio\'s plain words guide to this build. With no topic, returns the list of topics. With a topic (its name or slug), returns that topic in full. Use it when the person asks how a part of the build works. If the studio has not published a guide yet it says so; answer from search instead, and say the answer is pieced together from the log.',
     inputSchema: { type: 'object', properties: { topic: { type: 'string', maxLength: 120 } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -336,6 +454,7 @@ export const isTool = (n: unknown): n is ToolName => TOOLS.some((t) => t.name ==
 async function whatsNew(a: Args, ctx: ToolContext): Promise<ToolResult> {
   const today = dayKey(ctx.now);
   let since = needDay(a, 'since') ?? addDays(today, -7);
+  detailOf(a, 1); // a wrong detail is refused before anything is read
   if (since > today) throw new Plain('since is in the future.');
   let clamped = '';
   if (daysBetween(since, today) > MAX_RANGE) {
@@ -364,7 +483,7 @@ async function whatsNew(a: Args, ctx: ToolContext): Promise<ToolResult> {
         : 'The Window does not show any days of work yet.'
     );
   } else {
-    out.push(daysText(groups, ctx));
+    out.push(daysText(groups, ctx, detailOf(a, groups.length)));
   }
   return text(out.join('\n'));
 }
@@ -380,6 +499,7 @@ async function workLog(a: Args, ctx: ToolContext): Promise<ToolResult> {
   } else if (!from) from = addDays(to!, -6);
   else if (!to) to = addDays(from, 6);
   if (from! > to!) throw new Plain('from is after to.');
+  detailOf(a, 1); // a wrong detail is refused before anything is read
   if (daysBetween(from!, to!) > MAX_RANGE) throw new Plain(`At most ${MAX_RANGE} days at a time.`);
 
   const { lo, hi } = span(from!, to!);
@@ -389,8 +509,7 @@ async function workLog(a: Args, ctx: ToolContext): Promise<ToolResult> {
     const newest = await ctx.data.newestShown();
     return text(`${head}\nNo days of work are shown on the Window in this range.${newest ? ` The newest day it shows is ${dayName(dayKey(newest), ctx.now)}.` : ''}`);
   }
-  const total = groups.reduce((n, g) => n + minutesOf(g), 0) / 60;
-  return text(`${head} ${groups.length} ${groups.length === 1 ? 'day' : 'days'}, ${hoursWord(total)}.\n\n${daysText(groups, ctx)}`);
+  return text(`${head}\n\n${daysText(groups, ctx, detailOf(a, groups.length))}`);
 }
 
 const STOP = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'what', 'how', 'was', 'are', 'did', 'does', 'from', 'about', 'into', 'have', 'has', 'his', 'her', 'its', 'our', 'you', 'your', 'can', 'any']);
@@ -426,43 +545,42 @@ async function search(a: Args, ctx: ToolContext): Promise<ToolResult> {
       for (const c of d.chunks) {
         const s = score([c.title, c.reason, c.company, ...c.lines].filter(Boolean).join(' '));
         if (!s) continue;
-        const why = c.notes[0] ? ` Why it was needed: ${c.notes[0]}` : '';
         const done = c.notes[1] ? ` What was done: ${c.notes[1]}` : '';
-        hits.push({ score: s, when: g.key, text: `* ${day} (${g.key}), ${clock12(c.start)} to ${clock12(c.end)}: ${c.title}.${c.reason ? ` Reason: ${c.reason}.` : ''}${why}${done}${c.items.length ? ` Items: ${c.items.join('; ')}` : ''}` });
+        hits.push({ score: s, when: g.key, text: cut(`* ${day} (${g.key}), ${clock12(c.start)} to ${clock12(c.end)}: ${c.title}.${c.reason ? ` Reason: ${c.reason}.` : ''}${done}`, HIT_CHARS) });
       }
     } else {
       for (const e of g.entries) {
         const w = splitWhy(e.why);
         const s = score([e.title, e.area, e.why, e.eli5].filter(Boolean).join(' '));
         if (!s) continue;
-        hits.push({ score: s, when: g.key, text: `* ${day} (${g.key}): ${e.title || 'Work'}.${w.reason ? ` Reason: ${w.reason}.` : ''}${w.sentence ? ` Why it was needed: ${w.sentence}` : ''}${e.eli5 ? ` What happened: ${e.eli5}` : ''}` });
+        hits.push({ score: s, when: g.key, text: cut(`* ${day} (${g.key}): ${e.title || 'Work'}.${w.reason ? ` Reason: ${w.reason}.` : ''}${e.eli5 ? ` What happened: ${e.eli5.replace(/\s+/g, ' ').trim()}` : ''}`, HIT_CHARS) });
       }
     }
   }
 
   for (const n of await ctx.data.requests()) {
     const s = score([n.title, n.body].filter(Boolean).join(' '));
-    if (s) hits.push({ score: s, when: n.created_at ? dayKey(n.created_at) : '', text: `* Request [${STATUS[n.status] || n.status}] ${n.title || '(no title)'}. Id: ${n.id}.` });
+    if (s) hits.push({ score: s, when: n.created_at ? dayKey(n.created_at) : '', text: cut(`* Request [${STATUS[n.status] || n.status}] ${n.title || '(no title)'}. Id: ${n.id}.`, HIT_CHARS) });
   }
   for (const t of topicsFor(ctx.caller.project)) {
     const s = score(`${t.title} ${t.summary} ${t.body}`);
-    if (s) hits.push({ score: s + 1, when: '9999', text: `* Guide topic "${t.title}" (${t.slug}): ${t.summary}` });
+    if (s) hits.push({ score: s + 1, when: '9999', text: cut(`* Guide topic "${t.title}" (${t.slug}): ${t.summary}`, HIT_CHARS) });
   }
 
   hits.sort((x, y) => y.score - x.score || (x.when < y.when ? 1 : -1));
-  const top = hits.slice(0, 15);
+  const top = hits.slice(0, SEARCH_HITS);
   if (!top.length) {
     const days = groupDays(entries);
     const range = days.length ? ` The log on the Window runs from ${dayName(days[days.length - 1].key, ctx.now)} to ${dayName(days[0].key, ctx.now)}.` : '';
     return text(`Nothing on the Window matches "${words}".${range} Try other words before saying it is not there.`);
   }
-  return text(`Matches for "${words}" on the Window, best first (${top.length} of ${hits.length}):\n${top.map((h) => h.text).join('\n')}\nWindow: ${ctx.site}/window`);
+  return text(`Matches for "${words}" on the Window, best first (${top.length} of ${hits.length}):\n${top.map((h) => h.text).join('\n')}\nTo read a piece in full, open its day with work_log, that date as both from and to. Window: ${ctx.site}/window`);
 }
 
 async function guide(a: Args, ctx: ToolContext): Promise<ToolResult> {
   const topics = topicsFor(ctx.caller.project);
   if (!topics.length) {
-    return text('The studio has not published a guide for this project yet. Use search to answer from the work log.');
+    return text('The studio has not published a guide for this project yet. Use search to answer from the work log, and say that the answer is pieced together from the day by day log, not from the studio\'s own explanation.');
   }
   const want = (str(a, 'topic') ?? '').trim().toLowerCase();
   const list = topics.map((t) => `* ${t.title} (${t.slug}): ${t.summary}`).join('\n');
@@ -525,11 +643,11 @@ async function oneRequest(a: Args, ctx: ToolContext): Promise<ToolResult> {
   out.push(`State: ${STATUS[n.status] || n.status || 'No state'}.`);
   out.push(`${n.from_client ? 'Filed by you' : 'From the studio'}${n.created_at ? ` on ${dayName(dayKey(n.created_at), ctx.now)}` : ''}.`);
   if (n.body) out.push('', n.body, '');
-  if (n.url) out.push(`Link: ${n.url}`);
+  out.push(n.url ? `Link: ${n.url}` : 'No link is attached.');
   if (n.shot) {
     const signed = await ctx.data.signShot(n.shot);
     if (signed) out.push(`Screenshot (this link works for one hour): ${signed}`);
-  }
+  } else out.push('No screenshot is attached.');
   out.push(`On the Window: ${ctx.site}/window (under Requests)`);
   return text(out.join('\n'));
 }
