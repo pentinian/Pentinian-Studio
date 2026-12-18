@@ -62,3 +62,7 @@ export async function GET(request: Request) {
 export async function DELETE(request: Request) {
   return handle(request, { ...deps, site: site() });
 }
+
+export async function OPTIONS(request: Request) {
+  return handle(request, { ...deps, site: site() });
+}

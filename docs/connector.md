@@ -41,7 +41,7 @@ On every call, in this order, the first failure ends it with HTTP 401 and one pl
 1. the key is present, signed by the studio, whole, and not past its end;
 2. the person it names exists;
 3. the person is not staff (`app_metadata.role === 'admin'` is refused outright);
-4. the key was issued after `app_metadata.connector_keys_after`, when that is set;
+4. the key was issued after `app_metadata.connector_keys_after`, when that is set (a key issued in that same second is refused, since both are whole seconds);
 5. the person's client row is not suspended;
 6. the project in the key is that client's and is client facing.
 
@@ -58,7 +58,7 @@ node scripts/connector-key.mjs someone@example.com --revoke           ends every
 
 The key prints once, to stdout, and nowhere else. The script creates no account and refuses staff, unknown addresses, suspended clients, and a person with more than one client facing project when `--project` is not given.
 
-A revoke takes effect on the key's next call. It does not touch their mail keys or their Window sign-in.
+A revoke ends every key issued at or before the second it ran, including one minted in that same second; mint a new key at least one second later. It takes effect on the key's next call. It does not touch their mail keys or their Window sign-in.
 
 ## Adding it in Claude
 

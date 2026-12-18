@@ -87,7 +87,7 @@ if (direct) {
       console.error('Could not revoke:', upErr.message);
       process.exit(1);
     }
-    console.error(`Every connector key issued to ${email} before now is dead, from their next call on.`);
+    console.error(`Every connector key issued to ${email} up to and including this second is dead, from their next call on. A new key minted from the next second on works.`);
     process.exit(0);
   }
 

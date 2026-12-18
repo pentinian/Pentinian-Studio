@@ -12,7 +12,8 @@ import type { AuthStore, Caller } from './types';
 //   1. the key: present, signed by the studio, not cut, not past its end date;
 //   2. the person it names exists;
 //   3. the person is not staff (a connector never reads the Atelier's view);
-//   4. the key was issued after the person's connector keys were last revoked;
+//   4. the key was issued after the second the person's connector keys were last
+//      revoked (a key from that same second is refused);
 //   5. the person's client row is not suspended;
 //   6. the project is that client's, and is client facing.
 //
@@ -53,7 +54,9 @@ export async function authenticate(headers: Headers, store: AuthStore, now = Dat
   if (meta.role === 'admin') return { ok: false, reason: 'The key names a staff account. The connector is for clients only.' };
 
   const revokedBefore = Number(meta.connector_keys_after ?? 0);
-  if (revokedBefore && key.issued < revokedBefore) return { ok: false, reason: 'The key was revoked.' };
+  // `<=`: a key minted in the same second as a revoke is refused too. Both are
+  // whole seconds, so `<` let that one second through; a revoke errs toward refusing.
+  if (revokedBefore && key.issued <= revokedBefore) return { ok: false, reason: 'The key was revoked.' };
 
   const clients = await store.clientsOf(person.id);
   if (!clients.length) return { ok: false, reason: 'The key names someone who is not a client.' };

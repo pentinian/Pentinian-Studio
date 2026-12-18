@@ -1,3 +1,4 @@
+import { guarded } from './guard';
 import { INSTRUCTIONS } from './instructions';
 import { TOOLS, isTool, runTool, type FiledNote, type ToolResult } from './tools';
 import type { AuthResult } from './auth';
@@ -9,7 +10,7 @@ import type { Caller, ProjectData } from './types';
 // (or 202 for a notification). No session id, no server-sent stream, nothing held
 // between calls, so it runs as an ordinary serverless function and a cold start
 // loses nothing. GET (the optional stream) and DELETE (ending a session there is
-// none of) answer 405, which the protocol allows.
+// none of) answer 405, which the protocol allows. OPTIONS answers 204.
 //
 // The key is checked BEFORE the message is acted on, for every method, including
 // initialize: an address that tells a stranger which protocol versions it speaks
@@ -56,6 +57,11 @@ function idOf(msg: unknown): Id {
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
+  // OPTIONS says what the address takes and nothing more. No CORS headers: this
+  // endpoint is called by servers (a client's Claude), never by a page in a browser.
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: { Allow: 'POST, OPTIONS', 'Cache-Control': 'no-store' } });
+  }
   if (req.method !== 'POST') {
     return new Response(null, { status: 405, headers: { Allow: 'POST', 'Cache-Control': 'no-store' } });
   }
@@ -122,12 +128,16 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         return rpcError(id, -32602, `There is no tool called ${typeof name === 'string' ? `"${name.slice(0, 80)}"` : 'that'}.`);
       }
       let result: ToolResult;
+      const now = (deps.now ?? Date.now)();
+      // lib/connector/guard.ts: every row is checked again against the key's
+      // project before a tool reads it. A refusal is recorded without the row.
+      let refused = false;
       try {
         result = await runTool(name, params.arguments, {
           caller,
-          data: deps.dataFor(caller),
+          data: guarded(deps.dataFor(caller), caller.project, now, () => { refused = true; }),
           notify: (note) => deps.notify(caller, note),
-          now: (deps.now ?? Date.now)(),
+          now,
           site: deps.site,
         });
       } catch {
@@ -136,7 +146,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
           isError: true,
         };
       }
-      await deps.record(!result.isError, name, meta);
+      if (refused) await deps.record(false, 'row refused by the second check', meta);
+      else await deps.record(!result.isError, name, meta);
       return rpcResult(id, result);
     }
     default:

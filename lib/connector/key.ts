@@ -15,7 +15,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 //      keys, and neither cuts the other's lock. The `pwk_` prefix makes a pasted
 //      key recognizable at a glance; the context string is what makes it safe.
 //   3. It lives longer (up to 366 days), because a connector is set up once and
-//      left in place. What pays for that is the revoke: every key issued before
+//      left in place. What pays for that is the revoke: every key issued at or before
 //      `app_metadata.connector_keys_after` is dead (scripts/connector-key.mjs
 //      --revoke), and the route checks staff, suspension and the project on every
 //      single call, not only when the key was made.
