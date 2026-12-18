@@ -124,10 +124,25 @@ const q4 = (h: number) => {
 };
 const same = (a: number, b: number) => Math.abs(a - b) < 0.001;
 
+/** The shop once called Caveman Gems is Artinian & Co. from the week of December
+ *  10, 2026. Both names are the one job, keyed `caveman` here. Written as
+ *  "Artinian & Co." or "Artinian and Co", with or without the period. */
+const NEW_CAVEMAN = /\bartinian\s+(?:&|and)\s+co\b\.?/gi;
+
+/** Which job a company name is. A name holding Artinian & Co. (or Caveman) is the
+ *  `caveman` job; any other name holding Artinian is `artinian`; `both` only when
+ *  both jobs are named. */
 export function jobOf(company: string | null | undefined): Job {
   if (!company) return null;
-  const a = /artinian/i.test(company), c = /caveman/i.test(company);
+  const rest = company.replace(NEW_CAVEMAN, ' ');
+  const a = /artinian/i.test(rest);
+  const c = rest !== company || /caveman/i.test(rest);
   return a && c ? 'both' : a ? 'artinian' : c ? 'caveman' : null;
+}
+
+/** True when a company name is written in the shop's new name (Artinian & Co.). */
+export function isNewName(company: string | null | undefined): boolean {
+  return !!company && company.replace(NEW_CAVEMAN, ' ') !== company;
 }
 
 /** "DATA INTEGRITY" -> "Data integrity"; "FOUNDATION FOR THE SECOND WALK'S ..." alike. */
@@ -198,7 +213,8 @@ export function parseDay(body: string | null | undefined): Day {
       const rest = s[3];
       const jobs: DayTotals['jobs'] = [];
       const coPart = rest.split(/\.\s+Office /)[0];
-      for (const m of coPart.matchAll(/([A-Z][A-Za-z' ]*?) (\d+(?:\.\d+)?) h\b/g)) {
+      // A name may hold "&" and "." ("Artinian & Co. 6.25 h").
+      for (const m of coPart.matchAll(/([A-Z][A-Za-z'&. ]*?) (\d+(?:\.\d+)?) h\b/g)) {
         jobs.push({ job: jobOf(m[1]), label: m[1].trim(), hours: Number(m[2]) });
       }
       const or = /Office (\d+(?:\.\d+)?) h, remote (\d+(?:\.\d+)?) h/.exec(rest);
