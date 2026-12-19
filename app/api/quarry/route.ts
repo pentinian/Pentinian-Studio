@@ -10,6 +10,9 @@ import { NextResponse } from 'next/server';
 // after confirming the caller is staff.
 export const dynamic = 'force-dynamic';
 
+// One entry may be as long as one day: the weekly log writes one entry per worked day, and a worked day can pass 16 hours.
+const MAX_ENTRY_MINUTES = 24 * 60;
+
 async function staffOnly() {
   const supabase = createClient();
   const {
@@ -90,7 +93,7 @@ export async function POST(request: Request) {
     if (c.started_at) {
       const s = new Date(c.started_at);
       if (!Number.isNaN(s.getTime())) {
-        minutes = Math.max(5, Math.min(16 * 60, Math.round(Number(c.minutes) || 60)));
+        minutes = Math.max(5, Math.min(MAX_ENTRY_MINUTES, Math.round(Number(c.minutes) || 60)));
         started = s.toISOString();
         ended = new Date(s.getTime() + minutes * 60000).toISOString();
       }
@@ -339,7 +342,7 @@ export async function PATCH(request: Request) {
       // Clamped, and the end recomputed from the start rather than trusted from the
       // browser. A duration that disagrees with its own start and end renders fine and
       // reads as nonsense, which is the worst kind of wrong.
-      const minutes = Math.max(5, Math.min(16 * 60, Math.round(Number(m.minutes) || 0)));
+      const minutes = Math.max(5, Math.min(MAX_ENTRY_MINUTES, Math.round(Number(m.minutes) || 0)));
       const patch = {
         started_at: started.toISOString(),
         ended_at: new Date(started.getTime() + minutes * 60000).toISOString(),
