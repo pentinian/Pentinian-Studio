@@ -13,6 +13,7 @@
  * Exits nonzero when residue exists, so it can gate work the way a smoke does.
  */
 import { createClient } from '@supabase/supabase-js';
+import { orphanShotFolders } from './shots-residue.mjs';
 
 const U = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const S = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -51,9 +52,26 @@ console.log(`test-shaped projects: ${testProjects.length}`);
 for (const p of testProjects) console.log(`  LEFTOVER  ${p.name}  ${p.id}`);
 residue += testProjects.length;
 
+// Storage, not only rows (X43): a verifier can delete its project and still leave
+// its pictures in the shots bucket. Read only: lists, never removes.
+if (!projects) { console.error('could not read projects, so storage cannot be checked'); process.exit(1); }
+let orphans;
+try {
+  orphans = await orphanShotFolders(svc.storage, projects.map((p) => p.id));
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}
+console.log(`shots folders whose project is gone: ${orphans.length}`);
+for (const o of orphans) {
+  console.log(`  LEFTOVER  shots/${o.folder ?? '(bucket root)'}  ${o.files.length} file(s)`);
+  for (const f of o.files) console.log(`    ${f}`);
+}
+residue += orphans.length;
+
 console.log(
   residue === 0
-    ? '\nCLEAN: no test residue in the database.\n'
-    : `\nRESIDUE: ${residue} row(s) above were left by a verifier that did not finish.\n`
+    ? '\nCLEAN: no test residue in the database or in storage.\n'
+    : `\nRESIDUE: ${residue} item(s) above were left by a verifier that did not finish.\n`
 );
 process.exit(residue === 0 ? 0 : 1);

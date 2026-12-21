@@ -81,7 +81,8 @@ report $? "types clean"
 # rules and its protocol are proved here on every run, fast or full, so a change
 # that breaks a refusal fails the gate before anything is built.
 for t in lib/connector/key.test.mjs lib/connector/rules.test.mjs \
-         lib/connector/protocol.test.mjs lib/worklog/parse.test.mjs; do
+         lib/connector/protocol.test.mjs lib/worklog/parse.test.mjs \
+         scripts/shots-residue.test.mjs; do
   step "node $t"
   log="/tmp/pentinian-$(basename "$t" .mjs).log"
   node "$t" > "$log" 2> "$log.err"
