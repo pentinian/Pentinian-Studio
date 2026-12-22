@@ -193,3 +193,7 @@ only by reopening the hole. It now checks all three answers the gate actually gi
 (root refused, `files/` signed, foreign project refused) and passes 17 of 17. Recorded
 rather than quietly edited, because a test that disagrees with a migration is worth
 knowing about.
+
+## Deploys
+
+Vercel builds main only. `vercel.json` carries `git.deploymentEnabled` with `main` true and every other branch false (2026-12-22; Pen, 2026-10-05: no preview deployments). A pushed branch makes no deployment. This section arrived on a branch pushed to prove it.
