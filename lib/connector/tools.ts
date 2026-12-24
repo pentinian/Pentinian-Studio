@@ -7,7 +7,7 @@ import type { Caller, Entry, Note, ProjectData } from './types';
 // The seven things a client's Claude can do through the connector.
 //
 // Each tool answers in one block of compact text, written to be read by a model
-// and passed on to a person: dates as "Tuesday, December 15", hours as numbers,
+// and passed on to a person: dates as "Tuesday, December 15, 2026", hours as numbers,
 // each piece of work with its reason and what it was for, links as full URLs, and
 // the Window's address on every day so the person can go and look for themselves.
 //
@@ -78,14 +78,15 @@ const addDays = (k: string, n: number) => {
 const daysBetween = (a: string, b: string) =>
   Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
 
-/** "Tuesday, December 15", with the year only when it is not this year. */
-export function dayName(k: string, now: number): string {
+/** "Tuesday, December 15, 2026": always with its year, so a reader that guessed
+ *  the wrong year is put right by the answer itself. */
+export function dayName(k: string): string {
   const d = new Date(`${k}T12:00:00Z`);
-  const sameYear = k.slice(0, 4) === dayKey(now).slice(0, 4);
-  return d.toLocaleDateString('en-US', {
-    timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }),
-  });
+  return d.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 }
+
+/** Today in the studio's time zone, with its year and its YYYY-MM-DD. */
+const todayLine = (now: number) => `Today is ${dayName(dayKey(now))} (${dayKey(now)}).`;
 
 const clock = (iso: string | null) => (iso ? clockFmt.format(new Date(iso)) : '');
 const hours = (h: number) => Math.round(h * 100) / 100;
@@ -148,10 +149,10 @@ function extras(es: Entry[]): string[] {
 }
 
 /** One line per day, for an overview. */
-function dayLine(g: DayGroup, now: number): string {
+function dayLine(g: DayGroup): string {
   const d = chunked(g);
   const about = d?.purpose ?? g.entries.map((e) => e.title).filter(Boolean).join('; ');
-  return `${dayName(g.key, now)}: ${hoursWord(minutesOf(g) / 60)}${about ? `. ${about}` : ''}`;
+  return `${dayName(g.key)}: ${hoursWord(minutesOf(g) / 60)}${about ? `. ${about}` : ''}`;
 }
 
 /** Cut at n characters on a word, marked with "..." when cut. */
@@ -249,7 +250,7 @@ export function rangeBlock(groups: DayGroup[]): string {
 export function dayText(g: DayGroup, ctx: Pick<ToolContext, 'now' | 'site'>, detail: Detail = 'full'): string {
   const out: string[] = [];
   const total = minutesOf(g) / 60;
-  out.push(`${dayName(g.key, ctx.now)} (${g.key}). ${hoursWord(total)}.`);
+  out.push(`${dayName(g.key)} (${g.key}). ${hoursWord(total)}.`);
   const d = chunked(g);
   if (d) {
     if (d.purpose) out.push(`Purpose: ${d.purpose}`);
@@ -288,7 +289,7 @@ export function dayText(g: DayGroup, ctx: Pick<ToolContext, 'now' | 'site'>, det
     }
   }
   out.push(...extras(g.entries));
-  if (detail === 'full') out.push(`On the Window: ${ctx.site}/window (open ${dayName(g.key, ctx.now)} in the calendar).`);
+  if (detail === 'full') out.push(`On the Window: ${ctx.site}/window (open ${dayName(g.key)} in the calendar).`);
   return out.join('\n');
 }
 
@@ -306,7 +307,7 @@ function detailOf(a: Args, days: number): Detail {
 function daysText(groups: DayGroup[], ctx: ToolContext, detail: Detail): string {
   const parts = [rangeBlock(groups), groups.slice(0, DETAIL_DAYS).map((g) => dayText(g, ctx, detail)).join('\n\n')];
   if (groups.length > DETAIL_DAYS) {
-    const rest = groups.slice(DETAIL_DAYS).map((g) => `* ${dayLine(g, ctx.now)}`).join('\n');
+    const rest = groups.slice(DETAIL_DAYS).map((g) => `* ${dayLine(g)}`).join('\n');
     parts.push(`Also in this range, in brief (ask work_log for a narrower range to read them in full):\n${rest}`);
   }
   if (detail === 'summary') {
@@ -320,7 +321,7 @@ function daysText(groups: DayGroup[], ctx: ToolContext, detail: Detail): string 
 function requestLine(n: Note, ctx: ToolContext): string {
   const st = STATUS[n.status] || n.status;
   const who = n.from_client ? 'filed by you' : 'from the studio';
-  const when = n.created_at ? ` on ${dayName(dayKey(n.created_at), ctx.now)}` : '';
+  const when = n.created_at ? ` on ${dayName(dayKey(n.created_at))}` : '';
   const bits = [`* [${st || 'No state'}] ${n.title || '(no title)'}, ${who}${when}. Id: ${n.id}.`];
   if (n.url) bits.push(`  Link: ${n.url}`);
   if (n.shot) bits.push('  Has a screenshot (call request with this id for a link to it).');
@@ -355,7 +356,7 @@ export const TOOLS = [
     name: 'whats_new',
     title: 'What is new',
     description:
-      'Call this first in a conversation, and whenever the person asks what has happened. Returns, in order: their requests that the studio has answered (In hand, Done or Not doing) and any filed since the date, then each day of work shown on their Window since the date, newest first, after one block of totals for the range (hours, by company, by reason). `since` is a date (YYYY-MM-DD), default 7 days ago, at most 92 days back. `detail`: summary (each piece in one line, with what was done) or full (with why it was needed and the items); default full for one or two days, summary for more.',
+      'Call this first in a conversation, and whenever the person asks what has happened. Its first line gives today\'s date with the year: do not guess the year. Returns, in order: their requests that the studio has answered (In hand, Done or Not doing) and any filed since the date, then each day of work shown on their Window since the date, newest first, after one block of totals for the range (hours, by company, by reason). `since` is a date (YYYY-MM-DD), default 7 days ago, at most 92 days back. `detail`: summary (each piece in one line, with what was done) or full (with why it was needed and the items); default full for one or two days, summary for more.',
     inputSchema: {
       type: 'object',
       properties: { since: { ...DATE, description: 'Start date, YYYY-MM-DD. Default: 7 days ago.' }, detail: DETAIL },
@@ -461,7 +462,7 @@ async function whatsNew(a: Args, ctx: ToolContext): Promise<ToolResult> {
     since = addDays(today, -MAX_RANGE);
     clamped = ` (held to ${MAX_RANGE} days back)`;
   }
-  const out: string[] = [`What is new on the ${ctx.caller.projectName} Window since ${dayName(since, ctx.now)}${clamped}.`];
+  const out: string[] = [`What is new on the ${ctx.caller.projectName} Window since ${dayName(since)}${clamped}. ${todayLine(ctx.now)}`];
 
   const reqs = await ctx.data.requests();
   const answered = reqs.filter((n) => n.status !== 'open' && n.status !== 'none');
@@ -479,7 +480,7 @@ async function whatsNew(a: Args, ctx: ToolContext): Promise<ToolResult> {
     const newest = await ctx.data.newestShown();
     out.push(
       newest
-        ? `No new days on the Window since ${dayName(since, ctx.now)}. The newest day it shows is ${dayName(dayKey(newest), ctx.now)}.`
+        ? `No new days on the Window since ${dayName(since)}. The newest day it shows is ${dayName(dayKey(newest))} (${dayKey(newest)}).`
         : 'The Window does not show any days of work yet.'
     );
   } else {
@@ -504,10 +505,10 @@ async function workLog(a: Args, ctx: ToolContext): Promise<ToolResult> {
 
   const { lo, hi } = span(from!, to!);
   const groups = groupDays(await ctx.data.shownEntries(lo, hi), from, to);
-  const head = `The ${ctx.caller.projectName} work log, ${dayName(from!, ctx.now)} to ${dayName(to!, ctx.now)}.`;
+  const head = `The ${ctx.caller.projectName} work log, ${dayName(from!)} to ${dayName(to!)}.`;
   if (!groups.length) {
     const newest = await ctx.data.newestShown();
-    return text(`${head}\nNo days of work are shown on the Window in this range.${newest ? ` The newest day it shows is ${dayName(dayKey(newest), ctx.now)}.` : ''}`);
+    return text(`${head}\nNo days of work are shown on the Window in this range. ${todayLine(ctx.now)}${newest ? ` The newest day it shows is ${dayName(dayKey(newest))} (${dayKey(newest)}).` : ''}`);
   }
   return text(`${head}\n\n${daysText(groups, ctx, detailOf(a, groups.length))}`);
 }
@@ -540,7 +541,7 @@ async function search(a: Args, ctx: ToolContext): Promise<ToolResult> {
   const entries = await ctx.data.allShown();
   for (const g of groupDays(entries)) {
     const d = chunked(g);
-    const day = dayName(g.key, ctx.now);
+    const day = dayName(g.key);
     if (d) {
       for (const c of d.chunks) {
         const s = score([c.title, c.reason, c.company, ...c.lines].filter(Boolean).join(' '));
@@ -571,7 +572,7 @@ async function search(a: Args, ctx: ToolContext): Promise<ToolResult> {
   const top = hits.slice(0, SEARCH_HITS);
   if (!top.length) {
     const days = groupDays(entries);
-    const range = days.length ? ` The log on the Window runs from ${dayName(days[days.length - 1].key, ctx.now)} to ${dayName(days[0].key, ctx.now)}.` : '';
+    const range = days.length ? ` The log on the Window runs from ${dayName(days[days.length - 1].key)} to ${dayName(days[0].key)}.` : '';
     return text(`Nothing on the Window matches "${words}".${range} Try other words before saying it is not there.`);
   }
   return text(`Matches for "${words}" on the Window, best first (${top.length} of ${hits.length}):\n${top.map((h) => h.text).join('\n')}\nTo read a piece in full, open its day with work_log, that date as both from and to. Window: ${ctx.site}/window`);
@@ -626,7 +627,7 @@ async function myRequests(a: Args, ctx: ToolContext): Promise<ToolResult> {
   let rows = await ctx.data.requests();
   if (status !== 'any') rows = rows.filter((n) => n.status === STATUS_ARG[status]);
   if (since) rows = rows.filter((n) => n.created_at && dayKey(n.created_at) >= since);
-  if (!rows.length) return text('No requests on the Window match.');
+  if (!rows.length) return text(`No requests on the Window match.${since ? ` ${todayLine(ctx.now)}` : ''}`);
   const counts = Object.entries(
     rows.reduce<Record<string, number>>((m, n) => ({ ...m, [STATUS[n.status] || n.status]: (m[STATUS[n.status] || n.status] ?? 0) + 1 }), {})
   ).map(([k, v]) => `${v} ${k}`).join(', ');
@@ -641,7 +642,7 @@ async function oneRequest(a: Args, ctx: ToolContext): Promise<ToolResult> {
   const out: string[] = [];
   out.push(`${n.title || '(no title)'}`);
   out.push(`State: ${STATUS[n.status] || n.status || 'No state'}.`);
-  out.push(`${n.from_client ? 'Filed by you' : 'From the studio'}${n.created_at ? ` on ${dayName(dayKey(n.created_at), ctx.now)}` : ''}.`);
+  out.push(`${n.from_client ? 'Filed by you' : 'From the studio'}${n.created_at ? ` on ${dayName(dayKey(n.created_at))}` : ''}.`);
   if (n.body) out.push('', n.body, '');
   out.push(n.url ? `Link: ${n.url}` : 'No link is attached.');
   if (n.shot) {
