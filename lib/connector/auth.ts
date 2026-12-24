@@ -45,7 +45,7 @@ export async function authenticate(headers: Headers, store: AuthStore, now = Dat
   } catch {
     key = null;
   }
-  if (!key) return { ok: false, reason: 'The key is not valid or has ended.' };
+  if (!key) return { ok: false, reason: 'The key is not valid or has ended. Ask the studio for a new one.' };
 
   const person = await store.person(key.userId);
   if (!person) return { ok: false, reason: 'The key names nobody.' };
@@ -56,7 +56,7 @@ export async function authenticate(headers: Headers, store: AuthStore, now = Dat
   const revokedBefore = Number(meta.connector_keys_after ?? 0);
   // `<=`: a key minted in the same second as a revoke is refused too. Both are
   // whole seconds, so `<` let that one second through; a revoke errs toward refusing.
-  if (revokedBefore && key.issued <= revokedBefore) return { ok: false, reason: 'The key was revoked.' };
+  if (revokedBefore && key.issued <= revokedBefore) return { ok: false, reason: 'The key was revoked. Ask the studio for a new one.' };
 
   const clients = await store.clientsOf(person.id);
   if (!clients.length) return { ok: false, reason: 'The key names someone who is not a client.' };
